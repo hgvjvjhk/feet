@@ -28,7 +28,7 @@
             width: 4px; height: 4px; background: #ff4444; border-radius: 50%;
         }
         
-        #health-bar { position: absolute; bottom: 30px; left: 30px; width: 250px; }
+        #health-bar { position: absolute; bottom: 30px; left: 200px; width: 250px; }
         #health-bar .bar-bg {
             width: 100%; height: 20px; background: rgba(0, 0, 0, 0.6);
             border-radius: 10px; overflow: hidden; border: 2px solid rgba(255, 255, 255, 0.3);
@@ -39,7 +39,7 @@
         }
         #health-bar .bar-text { color: white; font-size: 14px; margin-top: 5px; text-shadow: 2px 2px 4px rgba(0, 0, 0, 0.8); }
         
-        #stamina-bar { position: absolute; bottom: 80px; left: 30px; width: 150px; }
+        #stamina-bar { position: absolute; bottom: 80px; left: 200px; width: 150px; }
         #stamina-bar .bar-bg { width: 100%; height: 8px; background: rgba(0, 0, 0, 0.6); border-radius: 4px; overflow: hidden; }
         #stamina-bar .bar-fill { width: 100%; height: 100%; background: linear-gradient(90deg, #44aaff, #66ccff); transition: width 0.1s ease; }
         
@@ -518,8 +518,8 @@
                 this.moveRight = false;
                 this.jump = false;
                 this.sprint = false;
-                this.attack = false;
-                this.attackHeld = false;
+                this.wantsToAttack = false;
+                this.attackButtonHeld = false;
                 
                 this.initWeapons();
                 this.createWeaponModel();
@@ -783,7 +783,7 @@
                 return pos.x > minX && pos.x < maxX && pos.z > minZ && pos.z < maxZ;
             }
             
-            attack(zombies, audio, createMuzzleFlash) {
+            performAttack(zombies, audio, createMuzzleFlash, emitBlood = null) {
                 if (this.weaponCooldown > 0 || this.isReloading) return;
                 
                 const w = this.currentWeapon;
@@ -810,6 +810,7 @@
                         
                         if (distance < w.range && dot > 0.5) {
                             zombie.takeDamage(w.damage, audio);
+                            if (emitBlood) emitBlood(zombie.mesh.position);
                             break;
                         }
                     }
@@ -855,6 +856,7 @@
                             const intersects = raycaster.intersectObject(zombie.mesh, true);
                             if (intersects.length > 0) {
                                 zombie.takeDamage(w.damage, audio);
+                                if (emitBlood) emitBlood(zombie.mesh.position);
                                 break;
                             }
                         }
@@ -1287,17 +1289,19 @@
             }
             
             createSkybox() {
-                // Simple gradient sky using hemisphere
-                const skyGeo = new THREE.SphereGeometry(200, 32, 32);
+                // Simple gradient sky using hemisphere - color matches fog end color
+                const skyColor = 0x87CEEB;
+                const skyGeo = new THREE.SphereGeometry(300, 32, 32);
                 const skyMat = new THREE.MeshBasicMaterial({
-                    color: 0x87ceeb,
-                    side: THREE.BackSide
+                    color: skyColor,
+                    side: THREE.BackSide,
+                    fog: false  // Prevent fog from affecting sky
                 });
                 const sky = new THREE.Mesh(skyGeo, skyMat);
                 this.scene.add(sky);
                 
-                // Fog for atmosphere
-                this.scene.fog = new THREE.Fog(0xa8c0a8, 30, 80);
+                // Fog for atmosphere - matches sky color to prevent black blob
+                this.scene.fog = new THREE.Fog(skyColor, 40, 100);
             }
             
             createFarmhouse() {
@@ -1500,7 +1504,16 @@
                     
                     group.position.set(x, 0, z);
                     group.rotation.y = rotY;
+                    
+                    // Add collision box based on rotation
+                    if (rotY === 0) {
+                        group.userData.size = { x: 0.3, y: 1.2, z: 3 };
+                    } else {
+                        group.userData.size = { x: 3, y: 1.2, z: 0.3 };
+                    }
+                    
                     this.scene.add(group);
+                    this.buildings.push(group);  // Add fence for collision
                 };
                 
                 // Create fence line
@@ -1516,30 +1529,37 @@
             
             createHayBales() {
                 const createBale = (x, z, rotY = 0) => {
+                    const group = new THREE.Group();
                     const baleGeo = new THREE.CylinderGeometry(0.8, 0.8, 1.5, 12);
                     const baleMat = new THREE.MeshLambertMaterial({ color: 0xd4a76a });
                     const bale = new THREE.Mesh(baleGeo, baleMat);
                     bale.rotation.z = Math.PI / 2;
                     bale.rotation.y = rotY;
-                    bale.position.set(x, 0.8, z);
-                    this.scene.add(bale);
+                    group.add(bale);
+                    group.position.set(x, 0.8, z);
+                    group.userData.size = { x: 1.6, y: 1.6, z: 1.6 };  // Approximate collision box
+                    this.scene.add(group);
+                    this.buildings.push(group);  // Add hay bale for collision
                 };
                 
                 // Hay bale cluster
                 createBale(5, 10);
                 createBale(6.5, 10.5, 0.3);
                 createBale(5.8, 12);
-                createBale(5, 10);
                 
                 // Stacked bales
                 createBale(7, 10);
+                const topBaleGroup = new THREE.Group();
                 const topBale = new THREE.Mesh(
                     new THREE.CylinderGeometry(0.8, 0.8, 1.5, 12),
                     new THREE.MeshLambertMaterial({ color: 0xd4a76a })
                 );
                 topBale.rotation.z = Math.PI / 2;
-                topBale.position.set(6, 2.4, 10.3);
-                this.scene.add(topBale);
+                topBaleGroup.add(topBale);
+                topBaleGroup.position.set(6, 2.4, 10.3);
+                topBaleGroup.userData.size = { x: 1.6, y: 1.6, z: 1.6 };
+                this.scene.add(topBaleGroup);
+                this.buildings.push(topBaleGroup);
                 
                 // More scattered bales
                 createBale(-5, 5, 0.5);
@@ -1637,8 +1657,9 @@
                     group.add(foliage);
                     
                     group.position.set(x, 0, z);
-                    group.userData.size = { x: 1, y: 6, z: 1 };
+                    group.userData.size = { x: 1.2, y: 6, z: 1.2 };  // Trunk collision
                     this.scene.add(group);
+                    this.buildings.push(group);  // Add tree for collision
                 };
                 
                 // Trees around the perimeter
@@ -1683,6 +1704,149 @@
             }
         }
         
+        // ==================== BLOOD PARTICLE SYSTEM ====================
+        class BloodParticleSystem {
+            constructor(scene) {
+                this.scene = scene;
+                this.particles = [];
+                this.geometry = new THREE.SphereGeometry(0.05, 4, 4);
+                this.material = new THREE.MeshBasicMaterial({ color: 0x8B0000, transparent: true });
+            }
+            
+            emit(position, count = 10) {
+                for (let i = 0; i < count; i++) {
+                    const particle = new THREE.Mesh(this.geometry, this.material);
+                    particle.position.copy(position);
+                    particle.position.y += 1;
+                    particle.userData.velocity = new THREE.Vector3(
+                        (Math.random() - 0.5) * 5,
+                        Math.random() * 3 + 2,
+                        (Math.random() - 0.5) * 5
+                    );
+                    particle.userData.life = 1.0;
+                    this.scene.add(particle);
+                    this.particles.push(particle);
+                }
+            }
+            
+            update(delta) {
+                for (let i = this.particles.length - 1; i >= 0; i--) {
+                    const p = this.particles[i];
+                    p.userData.velocity.y -= 15 * delta;  // Gravity
+                    p.position.add(p.userData.velocity.clone().multiplyScalar(delta));
+                    p.userData.life -= delta * 2;
+                    p.material.opacity = p.userData.life;
+                    
+                    if (p.userData.life <= 0 || p.position.y < 0) {
+                        this.scene.remove(p);
+                        this.particles.splice(i, 1);
+                    }
+                }
+            }
+        }
+        
+        // ==================== SCREEN SHAKE EFFECT ====================
+        class ScreenShake {
+            constructor(camera) {
+                this.camera = camera;
+                this.intensity = 0;
+                this.originalPosition = new THREE.Vector3();
+            }
+            
+            shake(intensity = 0.3, duration = 0.2) {
+                this.intensity = intensity;
+                this.duration = duration;
+                this.elapsed = 0;
+            }
+            
+            update(delta) {
+                if (this.intensity > 0) {
+                    this.elapsed += delta;
+                    const remaining = 1 - (this.elapsed / this.duration);
+                    
+                    if (remaining > 0) {
+                        const shakeX = (Math.random() - 0.5) * this.intensity * remaining;
+                        const shakeY = (Math.random() - 0.5) * this.intensity * remaining;
+                        this.camera.rotation.x += shakeX * 0.1;
+                        this.camera.rotation.y += shakeY * 0.1;
+                    } else {
+                        this.intensity = 0;
+                    }
+                }
+            }
+        }
+        
+        // ==================== MINIMAP ====================
+        class Minimap {
+            constructor(game) {
+                this.game = game;
+                this.canvas = document.createElement('canvas');
+                this.canvas.width = 150;
+                this.canvas.height = 150;
+                this.canvas.style.cssText = 'position: fixed; top: 30px; left: 30px; border: 2px solid rgba(255,255,255,0.5); border-radius: 50%; background: rgba(0,0,0,0.5); pointer-events: none; z-index: 101;';
+                this.ctx = this.canvas.getContext('2d');
+                document.body.appendChild(this.canvas);
+                this.scale = 150 / GAME_CONFIG.MAP_SIZE;
+            }
+            
+            update(playerPos, playerRot, zombies, buildings) {
+                const ctx = this.ctx;
+                const w = this.canvas.width;
+                const h = this.canvas.height;
+                const cx = w / 2;
+                const cy = h / 2;
+                
+                // Clear
+                ctx.clearRect(0, 0, w, h);
+                
+                // Background circle
+                ctx.beginPath();
+                ctx.arc(cx, cy, 73, 0, Math.PI * 2);
+                ctx.fillStyle = 'rgba(34, 60, 34, 0.8)';
+                ctx.fill();
+                
+                // Buildings (simplified)
+                ctx.fillStyle = 'rgba(139, 90, 43, 0.8)';
+                for (const b of buildings) {
+                    if (b.userData.size) {
+                        const bx = cx + b.position.x * this.scale;
+                        const by = cy + b.position.z * this.scale;
+                        const bw = b.userData.size.x * this.scale;
+                        const bh = b.userData.size.z * this.scale;
+                        ctx.fillRect(bx - bw/2, by - bh/2, bw, bh);
+                    }
+                }
+                
+                // Zombies
+                ctx.fillStyle = '#ff4444';
+                for (const z of zombies) {
+                    if (!z.isDead) {
+                        const zx = cx + z.mesh.position.x * this.scale;
+                        const zy = cy + z.mesh.position.z * this.scale;
+                        ctx.beginPath();
+                        ctx.arc(zx, zy, 3, 0, Math.PI * 2);
+                        ctx.fill();
+                    }
+                }
+                
+                // Player
+                ctx.save();
+                ctx.translate(cx, cy);
+                ctx.rotate(-playerRot);
+                ctx.fillStyle = '#44ff44';
+                ctx.beginPath();
+                ctx.moveTo(0, -8);
+                ctx.lineTo(-5, 5);
+                ctx.lineTo(5, 5);
+                ctx.closePath();
+                ctx.fill();
+                ctx.restore();
+            }
+            
+            show() { this.canvas.style.display = 'block'; }
+            hide() { this.canvas.style.display = 'none'; }
+        }
+        
         // ==================== MAIN GAME CLASS ====================
         class Game {
             constructor() {
@@ -1694,6 +1858,9 @@
                 this.buildings = [];
                 this.muzzleFlash = null;
                 this.muzzleFlashTimer = 0;
+                this.bloodParticles = null;
+                this.screenShake = null;
+                this.minimap = null;
                 
                 this.lastTime = 0;
                 this.spawnTimer = 0;
@@ -1704,7 +1871,7 @@
             init() {
                 // Setup Three.js
                 this.scene = new THREE.Scene();
-                this.camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 200);
+                this.camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.05, 200);
                 
                 this.renderer = new THREE.WebGLRenderer({ antialias: true });
                 this.renderer.setSize(window.innerWidth, window.innerHeight);
@@ -1723,6 +1890,12 @@
                 
                 // Create muzzle flash
                 this.createMuzzleFlash();
+                
+                // Initialize new systems
+                this.bloodParticles = new BloodParticleSystem(this.scene);
+                this.screenShake = new ScreenShake(this.camera);
+                this.minimap = new Minimap(this);
+                this.minimap.hide();  // Hide until game starts
                 
                 // Setup input
                 this.setupInput();
@@ -1780,15 +1953,15 @@
                 // Mouse buttons
                 document.addEventListener('mousedown', (e) => {
                     if (this.state.state === 'playing' && e.button === 0) {
-                        this.player.attack = true;
-                        this.player.attackHeld = true;
+                        this.player.wantsToAttack = true;
+                        this.player.attackButtonHeld = true;
                         this.audio.init();
                     }
                 });
                 
                 document.addEventListener('mouseup', (e) => {
                     if (e.button === 0) {
-                        this.player.attackHeld = false;
+                        this.player.attackButtonHeld = false;
                     }
                 });
                 
@@ -1889,6 +2062,9 @@
                 // Start first wave
                 this.startNextWave();
                 
+                // Show minimap
+                this.minimap.show();
+                
                 // Lock pointer
                 this.renderer.domElement.requestPointerLock();
             }
@@ -1912,6 +2088,7 @@
                 document.getElementById('game-over').classList.add('hidden');
                 document.getElementById('hud').style.display = 'none';
                 document.getElementById('main-menu').classList.remove('hidden');
+                this.minimap.hide();
                 document.exitPointerLock();
             }
             
@@ -1921,6 +2098,7 @@
                 document.getElementById('final-wave').textContent = this.state.wave;
                 document.getElementById('final-kills').textContent = this.state.kills;
                 document.getElementById('game-over').classList.remove('hidden');
+                this.minimap.hide();
                 document.exitPointerLock();
             }
             
@@ -2104,10 +2282,17 @@
                 // Update player
                 this.player.update(delta, this.buildings, this.audio);
                 
+                // Update screen shake
+                this.screenShake.update(delta);
+                
+                // Update blood particles
+                this.bloodParticles.update(delta);
+                
                 // Handle attack
-                if (this.player.attack || (this.player.attackHeld && this.player.currentWeapon.auto)) {
-                    this.player.attack(this.zombies.filter(z => !z.isDead), this.audio, () => this.showMuzzleFlash());
-                    this.player.attack = false;
+                if (this.player.wantsToAttack || (this.player.attackButtonHeld && this.player.currentWeapon.auto)) {
+                    this.player.performAttack(this.zombies.filter(z => !z.isDead), this.audio, () => this.showMuzzleFlash(),
+                        (pos) => this.bloodParticles.emit(pos));
+                    this.player.wantsToAttack = false;
                 }
                 
                 // Muzzle flash
@@ -2127,6 +2312,7 @@
                             const damage = zombie.attack();
                             if (damage > 0) {
                                 const died = this.player.takeDamage(damage, this.audio);
+                                this.screenShake.shake(0.4, 0.15);  // Screen shake on damage
                                 if (died) {
                                     this.gameOver();
                                     return;
@@ -2184,6 +2370,14 @@
                 for (const pack of this.healthPacks) {
                     pack.update(delta, this.player.position);
                 }
+                
+                // Update minimap
+                this.minimap.update(
+                    this.player.position,
+                    this.player.rotation.y,
+                    this.zombies,
+                    this.buildings
+                );
                 
                 // Update HUD
                 this.updateHUD();
