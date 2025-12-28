@@ -1710,7 +1710,7 @@
                 this.scene = scene;
                 this.particles = [];
                 this.geometry = new THREE.SphereGeometry(0.05, 4, 4);
-                this.material = new THREE.MeshBasicMaterial({ color: 0x8B0000 });
+                this.material = new THREE.MeshBasicMaterial({ color: 0x8B0000, transparent: true });
             }
             
             emit(position, count = 10) {
